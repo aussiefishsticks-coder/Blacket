@@ -1,0 +1,53 @@
+version: '3.8'
+networks:
+    blacket-net:
+volumes:
+    postgres_data:
+
+services:
+    ###########################################################################
+    # REDIS SERVICE
+    ###########################################################################
+    redis:
+        container_name: blacket_redis
+        restart: always
+        image: redis:7
+        ports:
+            - "6379:6379"
+        # networks:
+        #     - blacket-net
+        healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 5s
+            timeout: 2s
+            retries: 5
+
+    ###########################################################################
+    # POSTGRES SERVICE
+    ###########################################################################
+    postgres:
+        container_name: blacket_postgres
+        hostname: blacket_postgres
+        restart: always
+        image: postgres:15
+        command: postgres -c listen_addresses='*'
+        environment:
+            - POSTGRES_USER=blacket
+            - POSTGRES_PASSWORD=blacketpassword
+            - POSTGRES_DB=blacketdb
+        ports:
+            - "5432:5432"
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U blacket -d blacketdb"]
+            interval: 5s
+            timeout: 2s
+            retries: 20
+        # networks:
+        #     - blacket-net
+        logging:
+            driver: "json-file"
+            options:
+                max-size: "10m"
+                max-file: "3"

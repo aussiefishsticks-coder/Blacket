@@ -1,0 +1,153 @@
+version: '3.8'
+networks:
+    blacket-net:
+volumes:
+    postgres_data:
+    blacket_packages:
+
+services:
+    ###########################################################################
+    # BACKEND SERVICE
+    ###########################################################################
+    backend:
+        restart: always
+        command: bun run start:dev
+        env_file: .devcontainer/devcontainer.env
+        environment:
+            - NODE_ENV=development
+        build:
+            dockerfile: Dockerfile
+            context: ./backend
+        volumes:
+            - ./backend:/usr/src/app
+            - ./packages:/usr/src/packages
+            - /usr/src/app/node_modules
+        ports:
+            - "3000:3000"
+        networks:
+            - blacket-net
+        depends_on:
+            builder:
+                condition: service_started
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_started
+
+    ###########################################################################
+    # FRONTEND SERVICE
+    ###########################################################################
+    frontend:
+        restart: always
+        command: bun run dev --host
+        env_file: .devcontainer/devcontainer.env
+        environment:
+            - NODE_ENV=development
+        build:
+            context: ./frontend
+            dockerfile: Dockerfile
+        volumes:
+            - ./frontend:/usr/src/app
+            - ./packages:/usr/src/packages
+            - /usr/src/app/node_modules
+        ports:
+            - "5173:5173"
+        networks:
+            - blacket-net
+        depends_on:
+            - backend
+
+    ###########################################################################
+    # DISCORD-BOT SERVICE
+    ###########################################################################
+    discord-bot:
+        restart: always
+        env_file: .devcontainer/devcontainer.env
+        environment:
+            - NODE_ENV=development
+        build:
+            context: ./discord-bot
+            dockerfile: Dockerfile
+        volumes:
+            - ./discord-bot:/usr/src/app
+            - ./packages:/usr/src/packages
+            - /usr/src/app/node_modules
+        networks:
+            - blacket-net
+        depends_on:
+            builder:
+                condition: service_started
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_started
+
+    ###########################################################################
+    # BUILDER SERVICE
+    ###########################################################################
+    builder:
+        container_name: blacket_builder
+        command: bun run watch:packages
+        env_file: .devcontainer/devcontainer.env
+        build:
+            context: .
+            dockerfile: Dockerfile.builder
+        volumes:
+            - ./packages:/usr/src/app/packages
+            - ./backend:/usr/src/app/backend
+            - ./frontend:/usr/src/app/frontend
+            - ./discord-bot:/usr/src/app/discord-bot
+        networks:
+            - blacket-net
+        depends_on:
+            postgres:
+                condition: service_healthy
+            redis:
+                condition: service_started
+
+    ###########################################################################
+    # REDIS SERVICE
+    ###########################################################################
+    redis:
+        container_name: blacket_redis
+        restart: always
+        image: redis:7
+        ports:
+            - "6379:6379"
+        networks:
+            - blacket-net
+        healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 5s
+            timeout: 2s
+            retries: 5
+
+    ###########################################################################
+    # POSTGRES SERVICE
+    ###########################################################################
+    postgres:
+        container_name: blacket_postgres
+        hostname: blacket_postgres
+        restart: always
+        image: postgres:15
+        command: postgres -c listen_addresses='*'
+        environment:
+            - POSTGRES_USER=blacket
+            - POSTGRES_PASSWORD=blacketpassword
+            - POSTGRES_DB=blacketdb
+        ports:
+            - "5432:5432"
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U blacket -d blacketdb"]
+            interval: 5s
+            timeout: 2s
+            retries: 20
+        networks:
+            - blacket-net
+        logging:
+            driver: "json-file"
+            options:
+                max-size: "10m"
+                max-file: "3"
